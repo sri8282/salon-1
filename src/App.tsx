@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ScrollTrigger } from './lib/gsap';
-import { startSmoothScroll } from './lib/smoothScroll';
+import { startSmoothScroll, getLenis } from './lib/smoothScroll';
+import { PLAY_INTRO, markIntroSeen } from './lib/intro';
 import { useLang } from './lib/lang';
-import { Preloader, shouldShowPreloader } from './components/Preloader';
 import { Header } from './components/Header';
+import { ScrollProgress } from './components/ScrollProgress';
 import { Hero } from './components/Hero';
 import { TrustStrip } from './components/TrustStrip';
 import { Services } from './components/Services';
@@ -16,12 +17,24 @@ import { ActionBar } from './components/ActionBar';
 
 export default function App() {
   const { t, lang } = useLang();
-  const [showPreloader, setShowPreloader] = useState(shouldShowPreloader);
-  const [introReady, setIntroReady] = useState(!showPreloader);
+  // progress line and action bar wait for the hero intro to hand over
+  const [ready, setReady] = useState(!PLAY_INTRO);
 
   useEffect(() => {
     ScrollTrigger.config({ ignoreMobileResize: true });
-    startSmoothScroll();
+    const lenis = startSmoothScroll();
+    if (PLAY_INTRO) {
+      // hold the page still while the logo draws (~1.8s, first visit in a session only)
+      document.documentElement.classList.add('scroll-lock');
+      lenis?.stop();
+    }
+  }, []);
+
+  const onIntroDone = useCallback(() => {
+    document.documentElement.classList.remove('scroll-lock');
+    getLenis()?.start();
+    markIntroSeen();
+    setReady(true);
   }, []);
 
   // Language changes alter text lengths → recompute trigger positions.
@@ -38,17 +51,10 @@ export default function App() {
       >
         {t.skip}
       </a>
-      {showPreloader && (
-        <Preloader
-          onDone={() => {
-            setIntroReady(true);
-            setShowPreloader(false);
-          }}
-        />
-      )}
+      <ScrollProgress ready={ready} />
       <Header />
       <main id="main">
-        <Hero play={introReady} />
+        <Hero playIntro={PLAY_INTRO} onIntroDone={onIntroDone} />
         <TrustStrip />
         <Services />
         <Experience />
@@ -57,7 +63,7 @@ export default function App() {
         <Visit />
       </main>
       <Footer />
-      <ActionBar />
+      <ActionBar ready={ready} />
       <div className="grain" aria-hidden="true" />
     </>
   );

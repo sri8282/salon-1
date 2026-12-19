@@ -54,6 +54,13 @@ export const strings = {
     footerRights: "© Krish Men's Beauty Parlour",
     photoCredit: 'Mood photos from Unsplash',
     actions: 'Quick actions',
+    menu: 'Menu',
+    closeMenu: 'Close',
+    navServices: 'Services',
+    navExperience: 'Experience',
+    navReviews: 'Reviews',
+    navGroom: 'Groom',
+    navVisit: 'Visit us',
   },
   ta: {
     skip: 'உள்ளடக்கத்திற்குச் செல்ல',
@@ -105,6 +112,13 @@ export const strings = {
     footerRights: '© க்ரிஷ் மென்ஸ் பியூட்டி பார்லர்',
     photoCredit: 'புகைப்படங்கள்: Unsplash',
     actions: 'விரைவுச் செயல்கள்',
+    menu: 'மெனு',
+    closeMenu: 'மூடு',
+    navServices: 'சேவைகள்',
+    navExperience: 'அனுபவம்',
+    navReviews: 'மதிப்புரைகள்',
+    navGroom: 'மணமகன்',
+    navVisit: 'வருகை',
   },
 } as const;
 

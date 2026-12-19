@@ -1,143 +1,212 @@
-import { useEffect, useRef } from 'react';
-import { Phone, MessageCircle, Scissors } from 'lucide-react';
-import { gsap, SplitText, useGSAP, MQ, prefersReducedMotion } from '../lib/gsap';
+import { useRef } from 'react';
+import { Phone, MessageCircle } from 'lucide-react';
+import { gsap, useGSAP, prefersReducedMotion } from '../lib/gsap';
+import { EASE, DUR, STAGGER, revealText, responsive, offsetWithin } from '../motion';
 import { useLang } from '../lib/lang';
 import { site } from '../data/site';
 import { Picture } from './Picture';
-import { MustacheMark } from './logo/Logo';
+import { Logo, SCISSORS_PIVOT } from './logo/Logo';
+
+const FRAME_STROKE = 4; // viewBox units: ~1.2px at phone size, ~2px on desktop
 
 /**
- * Hero: scissors cut across the seam and split the photo open (two panels slide apart),
- * KRISH rises letter by letter, the mustache lands under the name.
- * Intro is time-based (plays once `play` is true); the scroll part is a short, scrubbed pin.
+ * Hero, one continuous scene:
+ *  intro  (timed)  the logo draws itself on two ink panels → a brass seam is cut → the panels
+ *                  part to reveal the photo → text rises line by line. (The draw is first-visit only.)
+ *  scroll (pinned, scrubbed)  logo flies into the header (scissors snip, frame closes) → the photo
+ *                  shrinks into a rounded card → the text leaves last.
  */
-export function Hero({ play }: { play: boolean }) {
-  const { t } = useLang();
+export function Hero({ playIntro, onIntroDone }: { playIntro: boolean; onIntroDone: () => void }) {
+  const { t, lang } = useLang();
   const root = useRef<HTMLElement>(null);
-  const intro = useRef<gsap.core.Timeline | null>(null);
+  const done = useRef(onIntroDone);
+  done.current = onIntroDone;
 
   useGSAP(
-    () => {
+    (_, contextSafe) => {
       const q = gsap.utils.selector(root);
-      const name = q('[data-krish]')[0] as HTMLElement;
-      const split = SplitText.create(name, { type: 'chars', mask: 'chars', charsClass: 'krish-char', aria: 'none' });
+      const section = root.current!;
+      const logoWrap = q('[data-hero-logo]')[0] as HTMLElement;
+      const logoSvg = q('[data-hero-logo] svg')[0];
+      const frame = q('[data-hero-logo] [data-part=frame]');
+      const swirl = q('[data-hero-logo] [data-part=swirl]');
+      const letters = q('[data-hero-logo] [data-part^=letter]');
+      const scissors = q('[data-hero-logo] [data-group=scissors]');
+      const blade = q('[data-hero-logo] [data-part=blade]');
+      const mustache = q('[data-hero-logo] [data-group=mustache]');
+      const header = document.querySelector<HTMLElement>('[data-site-header]');
+      const headerLogo = document.querySelector<HTMLElement>('[data-header-logo]');
+      const headerSlot = document.querySelector<HTMLElement>('[data-logo-slot]');
 
       if (prefersReducedMotion()) {
-        gsap.set(q('[data-panel], [data-cutter], [data-seam]'), { autoAlpha: 0 });
-        gsap.from(q('[data-fade]'), { opacity: 0, duration: 0.3, stagger: 0.02 });
-        return () => split.revert();
+        gsap.set(q('[data-panel], [data-seam]'), { autoAlpha: 0 });
+        gsap.from(q('[data-hero-text] > *'), { autoAlpha: 0, duration: DUR.s, stagger: 0.04 });
+        done.current();
+        return;
       }
 
-      // ── closed state (set before first paint) ──
-      // inline transforms keep panels off-screen without JS / with reduced motion; reset both y and yPercent
-      gsap.set(q('[data-panel]'), { y: 0, yPercent: 0 });
-      gsap.set(q('[data-photo]'), { scale: 1.18 });
-      gsap.set(split.chars, { yPercent: 115 });
-      gsap.set(q('[data-mustache]'), { y: -70, opacity: 0, rotation: -10 });
-      gsap.set(q('[data-fade]'), { y: 18, opacity: 0 });
-      gsap.set(q('[data-cutter]'), { xPercent: -100, x: -40 });
-      gsap.set(q('[data-seam]'), { scaleX: 0 });
+      // ── rest state of the logo in the hero: frame as a fine outline (it "closes" on the way up) ──
+      gsap.set(blade, { svgOrigin: SCISSORS_PIVOT });
+      gsap.set(frame, { fillOpacity: 0, strokeWidth: FRAME_STROKE });
 
-      const tl = gsap.timeline({ paused: true, defaults: { ease: 'power3.out' } });
-      tl.to(q('[data-cutter]'), { xPercent: 0, x: () => window.innerWidth + 40, duration: 0.75, ease: 'power2.inOut' })
-        .to(q('[data-cutter] svg'), { rotation: -24, duration: 0.09, yoyo: true, repeat: 7, ease: 'sine.inOut' }, 0)
-        .to(q('[data-seam]'), { scaleX: 1, duration: 0.7, ease: 'power2.inOut' }, 0.02)
-        .to(q('[data-panel=top]'), { yPercent: -101, duration: 0.85, ease: 'power4.inOut' }, 0.5)
-        .to(q('[data-panel=bottom]'), { yPercent: 101, duration: 0.85, ease: 'power4.inOut' }, 0.5)
-        .to(q('[data-seam]'), { opacity: 0, duration: 0.3 }, 0.6)
-        .to(q('[data-photo]'), { scale: 1, duration: 1.4, ease: 'power2.out' }, 0.5)
-        .to(split.chars, { yPercent: 0, stagger: 0.055, duration: 0.7, ease: 'expo.out' }, 0.72)
-        .to(q('[data-mustache]'), { y: 0, opacity: 1, rotation: 0, duration: 0.7, ease: 'bounce.out' }, 1.05)
-        .to(q('[data-fade]'), { y: 0, opacity: 1, stagger: 0.06, duration: 0.6 }, 1.15);
-      intro.current = tl;
+      // ── intro ──
+      gsap.set(q('[data-panel]'), { y: 0, yPercent: 0 }); // close the ink panels over the photo
+      gsap.set(q('[data-photo]'), { scale: 1.3 });
+      gsap.set(q('[data-hero-text] > *'), { autoAlpha: 0 });
 
-      // ── scroll: short pin, different per breakpoint ──
-      const mm = gsap.matchMedia();
-      mm.add({ mobile: MQ.mobile, desktop: MQ.desktop }, (ctx) => {
-        const { desktop } = ctx.conditions as { desktop: boolean };
-        const st = gsap.timeline({
-          defaults: { ease: 'none' },
-          scrollTrigger: {
-            trigger: root.current,
-            start: 'top top',
-            end: desktop ? '+=90%' : '+=55%',
-            pin: true,
-            scrub: 0.6,
-          },
+      const tl = gsap.timeline({ defaults: { ease: EASE.out } });
+      let cut = 0.1;
+      if (playIntro) {
+        gsap.set([frame, swirl], { drawSVG: '0%' });
+        gsap.set(swirl, { fillOpacity: 0, strokeWidth: 3 });
+        gsap.set(letters, { yPercent: 40, opacity: 0 });
+        gsap.set([scissors, mustache], { opacity: 0 });
+        gsap.set(blade, { rotation: -32 });
+        gsap.set(mustache, { scale: 0.6, transformOrigin: '50% 30%' });
+        tl.to(frame, { drawSVG: '100%', duration: 0.6, ease: EASE.inOut })
+          .to(swirl, { drawSVG: '100%', duration: 0.5, ease: 'power1.in' }, 0.15)
+          .to(swirl, { fillOpacity: 1, strokeWidth: 0, duration: 0.2 }, '>-0.08')
+          .to(letters, { yPercent: 0, opacity: 1, stagger: STAGGER.chars, duration: DUR.s }, 0.3)
+          .to(scissors, { opacity: 1, duration: 0.12 }, 0.55)
+          .to(blade, { rotation: 0, duration: 0.14, ease: 'power4.in' }, 0.6)
+          .to(blade, { rotation: -14, duration: 0.1, ease: 'power2.out' })
+          .to(blade, { rotation: 0, duration: 0.1, ease: 'power4.in' })
+          .to(mustache, { opacity: 1, scale: 1, duration: 0.35, ease: EASE.snap }, 0.85);
+        cut = 1.2;
+      } else {
+        tl.from(logoSvg, { yPercent: 14, opacity: 0, duration: DUR.m }, 0);
+      }
+
+      const showText = contextSafe!(() => {
+        const run = contextSafe!(() => {
+          // query again: these elements are re-created when the language changes
+          q('[data-hero-text] [data-split]').forEach((el, i) => revealText(el, { by: 'lines', delay: i * 0.07, revert: 'resize' }));
+          gsap.set(q('[data-ctas]'), { autoAlpha: 1 });
+          gsap.fromTo(
+            q('[data-cta]'),
+            { clipPath: 'inset(100% 0% 0% 0% round 999px)', y: 18 },
+            {
+              clipPath: 'inset(0% 0% 0% 0% round 999px)',
+              y: 0,
+              duration: DUR.m,
+              ease: EASE.out,
+              stagger: 0.08,
+              delay: 0.2,
+              clearProps: 'clipPath,transform',
+            },
+          );
         });
-        st.to(q('[data-photo-wrap]'), { yPercent: desktop ? 18 : 12 }, 0)
-          .to(q('[data-content]'), { yPercent: desktop ? -14 : -8, opacity: 0.15 }, 0)
-          .to(split.chars, { x: (i) => (i - 2) * (desktop ? 26 : 10) }, 0);
+        // text is split into lines, so wait for the web fonts (usually already loaded by now)
+        document.fonts.ready.then(run);
       });
 
-      return () => {
-        mm.revert();
-        split.revert();
-      };
-    },
-    { scope: root }, // KRISH never changes with language, so no re-split needed
-  );
+      tl.to(q('[data-seam]'), { scaleX: 1, duration: 0.5, ease: EASE.inOut }, cut)
+        .to(q('[data-panel=top]'), { yPercent: -101, duration: 0.9, ease: 'power4.inOut' }, cut + 0.35)
+        .to(q('[data-panel=bottom]'), { yPercent: 101, duration: 0.9, ease: 'power4.inOut' }, cut + 0.35)
+        .to(q('[data-seam]'), { opacity: 0, duration: 0.3 }, cut + 0.5)
+        .to(q('[data-photo]'), { scale: 1.12, duration: 1.6, ease: 'power2.out' }, cut + 0.35)
+        .call(showText, [], cut + 0.45)
+        .call(() => done.current(), [], cut + 0.5);
 
-  useEffect(() => {
-    if (play) intro.current?.play();
-  }, [play]);
+      // ── scroll: one move, staggered inside the scrub — logo leads, photo follows, text last ──
+      const scene = (desktop: boolean) => () => {
+        if (!headerLogo || !headerSlot || !header) return;
+        gsap.set(headerLogo, { autoAlpha: 0 });
+        gsap.set(logoWrap, { transformOrigin: '0 0' });
+        const flight = () => {
+          const a = offsetWithin(logoWrap, section);
+          const b = offsetWithin(headerSlot, header);
+          return { x: b.x - a.x, y: b.y - a.y, scale: headerSlot.offsetWidth / logoWrap.offsetWidth };
+        };
+        const st = gsap.timeline({
+          defaults: { ease: EASE.none },
+          scrollTrigger: {
+            id: 'hero',
+            trigger: section,
+            start: 'top top',
+            end: desktop ? '+=100%' : '+=75%',
+            pin: true,
+            scrub: 0.5,
+            invalidateOnRefresh: true,
+          },
+        });
+        st.to(logoWrap, { x: () => flight().x, y: () => flight().y, scale: () => flight().scale, ease: EASE.inOut, duration: 0.5 }, 0)
+          .to(blade, { keyframes: [{ rotation: -26 }, { rotation: 0 }, { rotation: -18 }, { rotation: 0 }], duration: 0.46 }, 0)
+          .to(frame, { fillOpacity: 1, strokeWidth: 0, duration: 0.22 }, 0.26)
+          .set(headerLogo, { autoAlpha: 1 }, 0.5)
+          .set(logoWrap, { autoAlpha: 0 }, 0.5)
+          .fromTo(
+            q('[data-photo-wrap]'),
+            { clipPath: 'inset(0% 0% 0% 0% round 0px)' },
+            {
+              clipPath: desktop ? 'inset(13% 7% 9% 7% round 32px)' : 'inset(17% 5% 13% 5% round 24px)',
+              ease: EASE.inOut,
+              duration: 0.6,
+            },
+            0.15,
+          )
+          .to(q('[data-photo]'), { scale: 1, ease: EASE.inOut, duration: 0.6 }, 0.15)
+          .to(q('[data-vignette]'), { opacity: 0.55, duration: 0.6 }, 0.15)
+          .to(q('[data-hero-text]'), { yPercent: desktop ? -10 : -6, autoAlpha: 0, ease: EASE.inOut, duration: 0.45 }, 0.52);
+      };
+      const mm = responsive({ mobile: scene(false), desktop: scene(true) });
+
+      return () => mm.revert();
+    },
+    { scope: root }, // no language dependency: the text elements are keyed by language instead
+  );
 
   return (
     <section
       id="top"
       ref={root}
       aria-labelledby="hero-title"
-      className="relative isolate flex h-[100svh] min-h-[36rem] items-center overflow-hidden bg-ink"
+      className="relative isolate h-[100svh] min-h-[36rem] overflow-hidden bg-ink"
     >
       {/* photo */}
-      <div data-photo-wrap className="absolute inset-0 -z-10 will-change-transform">
-        <div data-photo className="duotone h-full w-full">
+      <div data-photo-wrap className="absolute inset-0 -z-10 overflow-hidden">
+        <div data-photo className="duotone h-full w-full will-change-transform">
           <Picture name="hero" priority sizes="100vw" className="h-full w-full object-cover" />
         </div>
-        <div className="absolute inset-0 bg-radial-[120%_75%_at_50%_45%] from-ink/20 to-ink/90" />
+        <div data-vignette className="absolute inset-0 bg-radial-[120%_80%_at_50%_42%] from-ink/35 to-ink/90" />
       </div>
 
-      {/* the two halves the scissors "cut" apart */}
+      {/* the ink panels the scissors cut apart (open by default for no-JS / reduced motion) */}
       <div data-panel="top" className="absolute inset-x-0 top-0 -z-[5] h-1/2 bg-ink" style={{ transform: 'translateY(-101%)' }} />
       <div data-panel="bottom" className="absolute inset-x-0 bottom-0 -z-[5] h-1/2 bg-ink" style={{ transform: 'translateY(101%)' }} />
-      <div data-seam className="pointer-events-none absolute inset-x-0 top-1/2 -z-[4] h-px origin-left bg-brass/70" style={{ transform: 'scaleX(0)' }} />
-      <div data-cutter className="pointer-events-none absolute left-0 top-1/2 -z-[3] -translate-y-1/2 text-brass" aria-hidden="true">
-        <Scissors size={44} strokeWidth={1.8} className="-scale-x-100" />
-      </div>
+      <div data-seam className="pointer-events-none absolute inset-x-0 top-1/2 -z-[4] h-px origin-left bg-brass/80" style={{ transform: 'scaleX(0)' }} />
 
       {/* content */}
-      <div data-content className="mx-auto w-full max-w-7xl px-5 pt-[var(--header-h)] text-center will-change-transform md:px-8">
-        <p data-fade className="eyebrow mx-auto mb-4 max-w-[18rem] text-balance md:max-w-none">{t.heroEyebrow}</p>
-        <h1 id="hero-title" className="leading-none">
-          <span
-            data-krish
-            className="font-display keep-latin block whitespace-nowrap text-hero tracking-[0.01em] text-paper"
-            lang="en"
-            aria-hidden="true"
-          >
-            KRISH
-          </span>
+      <div className="relative flex h-full flex-col items-center justify-center px-gutter pt-[var(--header-h)] text-center">
+        <h1 id="hero-title" className="w-full">
           <span className="sr-only">{site.name}</span>
+          <span data-hero-logo className="mx-auto block w-[clamp(16rem,78vw,32rem)] text-paper will-change-transform" aria-hidden="true">
+            <Logo noTagline title="" aria-hidden="true" className="block h-auto w-full" />
+          </span>
         </h1>
-        <div data-mustache className="mx-auto -mt-1 w-[min(46vw,15rem)] text-brass md:-mt-2">
-          <MustacheMark className="h-auto w-full" />
-        </div>
-        <p data-fade className="mx-auto mt-5 max-w-[22rem] text-balance text-lg font-semibold leading-snug text-paper md:max-w-xl md:text-2xl">
-          {t.heroTagline}
-        </p>
-        <p data-fade lang="ta" className="mt-2 font-tamil text-sm text-smoke-light">{site.nameTa}</p>
 
-        <div data-fade className="mt-7 flex flex-wrap items-center justify-center gap-3">
-          <a href={site.phone.href} className="btn btn-ghost min-w-[9.5rem]">
-            <Phone size={18} aria-hidden="true" /> {t.call}
-          </a>
-          <a href={site.whatsapp.href} target="_blank" rel="noopener" className="btn btn-brass min-w-[9.5rem]">
-            <MessageCircle size={18} aria-hidden="true" /> {t.whatsapp}
-          </a>
+        <div data-hero-text className="mt-7 flex flex-col items-center md:mt-9">
+          <p key={`eb-${lang}`} data-split className="eyebrow max-w-[19rem] text-balance md:max-w-none">
+            {t.heroEyebrow}
+          </p>
+          <p key={`tg-${lang}`} data-split className="mt-4 max-w-[21rem] text-balance text-lead font-semibold text-paper md:max-w-xl">
+            {t.heroTagline}
+          </p>
+          <p data-split lang="ta" className="mt-2 font-tamil text-sm text-smoke-light">
+            {site.nameTa}
+          </p>
+          <div data-ctas className="mt-7 flex flex-wrap items-center justify-center gap-3">
+            <a data-cta href={site.phone.href} className="btn btn-ghost min-w-[9.5rem]">
+              <Phone size={18} aria-hidden="true" /> {t.call}
+            </a>
+            <a data-cta href={site.whatsapp.href} target="_blank" rel="noopener" className="btn btn-brass min-w-[9.5rem]">
+              <MessageCircle size={18} aria-hidden="true" /> {t.whatsapp}
+            </a>
+          </div>
+          <p key={`rt-${lang}`} data-split className="mt-5 text-sm font-semibold text-paper-dim">
+            {t.ratingLine(site.rating.value, site.rating.count)}
+          </p>
         </div>
-        <p data-fade className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-paper-dim">
-          {t.ratingLine(site.rating.value, site.rating.count)}
-        </p>
       </div>
     </section>
   );
